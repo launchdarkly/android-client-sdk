@@ -602,7 +602,7 @@ final class FDv2DataSource implements DataSource {
     /**
      * Computes the park delay for a synchronizer.
      *
-     * @param parkCount the park count of the synchronizer, including the current failure
+     * @param parkCount park count of the synchronizer, including current failure; must be 1 or greater
      * @return the park delay, in milliseconds
      */
     private long parkDelayMillis(int parkCount) {
