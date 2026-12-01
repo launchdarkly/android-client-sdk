@@ -503,8 +503,16 @@ public class SdkClientEntity {
             && !connModeConfig.customConnectionModes.isEmpty();
   }
 
+  /**
+   * Builds one connection mode from the test harness definition.
+   * <p>
+   * An endpoint override replaces all of the service endpoints of a data source. The streaming
+   * synchronizer polls when it receives a ping event, so its override must also contain a polling
+   * URI. That URI is the base URI of the first polling initializer of the mode.
+   */
   private static ConnectionModeBuilder buildConnectionModeBuilder(SdkConfigModeDefinition modeDef) {
     ConnectionModeBuilder modeBuilder = DataSystemComponents.customMode();
+    String pingPollingBaseUri = firstPollingInitializerBaseUri(modeDef);
 
     if (modeDef.initializers != null) {
       List<InitializerEntry> initList = new ArrayList<>();
@@ -531,8 +539,12 @@ public class SdkClientEntity {
             syncEntry.initialReconnectDelayMillis(sync.streaming.initialRetryDelayMs.intValue());
           }
           if (sync.streaming.baseUri != null) {
-            syncEntry.serviceEndpointsOverride(
-                    Components.serviceEndpoints().streaming(sync.streaming.baseUri));
+            ServiceEndpointsBuilder syncEndpoints =
+                    Components.serviceEndpoints().streaming(sync.streaming.baseUri);
+            if (pingPollingBaseUri != null) {
+              syncEndpoints.polling(pingPollingBaseUri);
+            }
+            syncEntry.serviceEndpointsOverride(syncEndpoints);
           }
           syncList.add(syncEntry);
         } else if (sync.polling != null) {
@@ -552,6 +564,18 @@ public class SdkClientEntity {
     }
 
     return modeBuilder;
+  }
+
+  private static String firstPollingInitializerBaseUri(SdkConfigModeDefinition modeDef) {
+    if (modeDef.initializers == null) {
+      return null;
+    }
+    for (SdkConfigDataInitializer init : modeDef.initializers) {
+      if (init.polling != null && init.polling.baseUri != null) {
+        return init.polling.baseUri;
+      }
+    }
+    return null;
   }
 
   private static ConnectionMode connectionModeFromString(String name) {
