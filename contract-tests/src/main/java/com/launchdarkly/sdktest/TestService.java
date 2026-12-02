@@ -54,7 +54,8 @@ public class TestService extends NanoHTTPD {
             "client-use-post",
             "fdv1-fallback",
             "user-type",
-            "diagnostic-events"
+            "diagnostic-events",
+            "ping-stream"
     };
     private static final String MIME_JSON = "application/json";
     static final Gson gson = new GsonBuilder()
