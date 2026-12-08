@@ -6,4 +6,5 @@ com.launchdarkly.sdk.android.interfaces
 com.launchdarkly.sdk.android.subsystems
 com.launchdarkly.sdk.android.test
 com.launchdarkly.sdk.fdv2
+com.launchdarkly.sdk.internal.events
 com.launchdarkly.sdk.json
