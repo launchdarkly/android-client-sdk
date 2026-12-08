@@ -6,8 +6,6 @@ import androidx.annotation.Nullable;
 
 /**
  * Entry for the FDv2 polling initializer.
- * <p>
- * Early access; not stable.
  */
 public final class PollingInitializerEntry extends InitializerEntry {
 

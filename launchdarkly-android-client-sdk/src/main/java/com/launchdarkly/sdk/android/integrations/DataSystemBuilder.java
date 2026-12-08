@@ -20,9 +20,6 @@ import java.util.Map;
  * Configures the SDK's data system: how and when the SDK acquires feature flag
  * data across different platform states (foreground, background, offline, etc.).
  * <p>
- * This class is not stable, and not subject to any backwards compatibility guarantees or semantic versioning.
- * It is in early access. If you want access to this feature please join the EAP. https://launchdarkly.com/docs/sdk/features/data-saving-mode
- * <p>
  * The data system is organized around {@link ConnectionMode connection modes}. Each
  * mode has a data pipeline consisting of <b>initializers</b> (one-shot data loads)
  * and <b>synchronizers</b> (ongoing data updates). The SDK automatically transitions

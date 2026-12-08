@@ -6,8 +6,6 @@ import androidx.annotation.Nullable;
 
 /**
  * Entry for the FDv2 streaming synchronizer.
- * <p>
- * Early access; not stable.
  */
 public final class StreamingSynchronizerEntry extends SynchronizerEntry {
 

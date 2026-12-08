@@ -12,9 +12,6 @@ package com.launchdarkly.sdk.android.integrations;
  * and pass the result to {@link DataSystemBuilder#automaticModeSwitching(AutomaticModeSwitchingConfig)}
  * on {@link com.launchdarkly.sdk.android.Components#dataSystem()}.
  * <p>
- * This class is not stable, and not subject to any backwards compatibility guarantees or semantic versioning.
- * It is in early access. If you want access to this feature please join the EAP. https://launchdarkly.com/docs/sdk/features/data-saving-mode
- * <p>
  * <b>Examples:</b>
  * <p>
  * Disable all automatic mode switching (SDK stays in the connection mode it starts in):

@@ -11,8 +11,6 @@ import androidx.annotation.Nullable;
  * The SDK switches a mode to this FDv1 polling synchronizer when LaunchDarkly directs it
  * to fall back to FDv1. It is not one of the mode's synchronizers; set it with
  * {@link ConnectionModeBuilder#fdv1FallbackSynchronizer(FDv1FallbackSynchronizerEntry)}.
- * <p>
- * Early access; not stable.
  */
 public final class FDv1FallbackSynchronizerEntry {
 

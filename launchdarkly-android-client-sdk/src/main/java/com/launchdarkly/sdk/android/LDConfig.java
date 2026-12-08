@@ -425,9 +425,6 @@ public class LDConfig {
          * When the data system configuration is used, it overrides {@link #dataSource(ComponentConfigurer)}.
          * If both {@link #dataSource(ComponentConfigurer)} and this method are called, the last one wins.
          * <p>
-         * This class is not stable, and not subject to any backwards compatibility guarantees or semantic versioning.
-         * It is in early access. If you want access to this feature please join the EAP. https://launchdarkly.com/docs/sdk/features/data-saving-mode
-         * <p>
          * {@link Components#dataSystem()} provides sensible defaults for most applications. You can
          * adjust high-level behavior with methods such as {@link DataSystemBuilder#foregroundConnectionMode}
          * and {@link DataSystemBuilder#backgroundConnectionMode}; see {@link DataSystemBuilder} for
