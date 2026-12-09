@@ -7,8 +7,6 @@ import androidx.annotation.Nullable;
 
 /**
  * Entry for the FDv2 polling synchronizer.
- * <p>
- * Early access; not stable.
  */
 public final class PollingSynchronizerEntry extends SynchronizerEntry {
 

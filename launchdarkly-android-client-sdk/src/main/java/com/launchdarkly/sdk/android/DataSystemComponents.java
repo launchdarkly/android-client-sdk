@@ -29,9 +29,6 @@ import java.util.Map;
  * Factory methods for FDv2 data source components used with the
  * {@link com.launchdarkly.sdk.android.integrations.DataSystemBuilder}.
  * <p>
- * This class is not stable, and not subject to any backwards compatibility guarantees or semantic versioning.
- * It is in early access. If you want access to this feature please join the EAP. https://launchdarkly.com/docs/sdk/features/data-saving-mode
- * <p>
  * Most factory methods return a declarative {@link com.launchdarkly.sdk.android.integrations.InitializerEntry}
  * or {@link com.launchdarkly.sdk.android.integrations.SynchronizerEntry}. Configure properties on the entry,
  * then pass it to {@link com.launchdarkly.sdk.android.integrations.ConnectionModeBuilder#initializers(com.launchdarkly.sdk.android.integrations.InitializerEntry[])}
