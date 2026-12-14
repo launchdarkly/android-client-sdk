@@ -2,6 +2,14 @@
 
 All notable changes to the LaunchDarkly Android SDK will be documented in this file. This project adheres to [Semantic Versioning](http://semver.org).
 
+## [5.20.1](https://github.com/launchdarkly/android-client-sdk/compare/5.20.0...5.20.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **docs:** Remove experimental notices from FDv2 data system APIs ([#452](https://github.com/launchdarkly/android-client-sdk/issues/452)) ([50b36e2](https://github.com/launchdarkly/android-client-sdk/commit/50b36e27b420e1ec63035b17fa3e1c66f8a77aa3))
+* **events:** retry TLS and certificate failures on the normal backoff ([#445](https://github.com/launchdarkly/android-client-sdk/issues/445)) ([cbc6ef9](https://github.com/launchdarkly/android-client-sdk/commit/cbc6ef9d06358bd7277204478c740390d5e7c469))
+
 ## [5.20.0](https://github.com/launchdarkly/android-client-sdk/compare/5.19.0...5.20.0) (2026-12-04)
 
 
