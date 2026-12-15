@@ -309,14 +309,14 @@ All notable changes to the LaunchDarkly Android SDK will be documented in this f
 
 ## [5.0.0] - 2023-08-03
 ### Added:
-- Added Automatic Mobile Environment Attributes functionality which makes it simpler to target your mobile customers based on application name or version, or on device characteristics including manufacturer, model, operating system, locale, and so on. To learn more, read [Automatic environment attributes](https://docs.launchdarkly.com/sdk/features/environment-attributes).
+- Added Automatic Mobile Environment Attributes functionality which makes it simpler to target your mobile customers based on application name or version, or on device characteristics including manufacturer, model, operating system, locale, and so on. To learn more, read [Automatic environment attributes](https://launchdarkly.com/docs/sdk/features/environment-attributes?utm_source=github&utm_medium=sdk_changelog&utm_campaign=devrel&utm_term=android_client_sdk&utm_content=android_client_sdk_changelog).
 
 ### Removed
-- Removed LDUser and related functionality. Use LDContext instead. To learn more, read https://docs.launchdarkly.com/home/contexts.
+- Removed LDUser and related functionality. Use LDContext instead. To learn more, read https://launchdarkly.com/docs/home/flags/contexts?utm_source=github&utm_medium=sdk_changelog&utm_campaign=devrel&utm_term=android_client_sdk&utm_content=android_client_sdk_changelog.
 
 ## [4.3.0] - 2023-08-03
 ### Changed:
-- Deprecated LDUser and related functionality. Use LDContext instead. To learn more, read https://docs.launchdarkly.com/home/contexts.
+- Deprecated LDUser and related functionality. Use LDContext instead. To learn more, read https://launchdarkly.com/docs/home/flags/contexts?utm_source=github&utm_medium=sdk_changelog&utm_campaign=devrel&utm_term=android_client_sdk&utm_content=android_client_sdk_changelog.
 
 ## [4.2.3] - 2023-06-07
 ### Fixed:
@@ -370,7 +370,7 @@ _This release is broken and should not be used. It was an accidental duplicate o
 ## [4.0.0] - 2022-12-07
 The latest version of this SDK supports LaunchDarkly's new custom contexts feature. Contexts are an evolution of a previously-existing concept, "users." Contexts let you create targeting rules for feature flags based on a variety of different information, including attributes pertaining to users, organizations, devices, and more. You can even combine contexts to create "multi-contexts." 
 
-For detailed information about this version, please refer to the list below. For information on how to upgrade from the previous version, please read the [migration guide](https://docs.launchdarkly.com/sdk/client-side/android/migration-3-to-4).
+For detailed information about this version, please refer to the list below. For information on how to upgrade from the previous version, please read the [migration guide](https://launchdarkly.com/docs/sdk/client-side/android/migration-3-to-4?utm_source=github&utm_medium=sdk_changelog&utm_campaign=devrel&utm_term=android_client_sdk&utm_content=android_client_sdk_changelog).
 
 ### Added:
 - In `com.launchDarkly.sdk`, the types `LDContext` and `ContextKind` define the new context model.
@@ -510,7 +510,7 @@ In this release, the default behavior is still to use Timber, but the logging fa
 - Log message warning that JSON flag was requested as a String has been updated to include the key of the flag requested to assist in discovering which flag is being requested with an unexpected type. ([#116](https://github.com/launchdarkly/android-client-sdk/issues/116))
 
 ## [3.0.0] - 2021-05-07
-This major version has an accompanying [Migration Guide](https://docs.launchdarkly.com/sdk/client-side/android/migration-2-to-3). Please see the guide for more information on updating to this version of the SDK, as the following is just a summary of the changes.
+This major version has an accompanying [Migration Guide](https://launchdarkly.com/docs/sdk/client-side/android/migration-2-to-3?utm_source=github&utm_medium=sdk_changelog&utm_campaign=devrel&utm_term=android_client_sdk&utm_content=android_client_sdk_changelog). Please see the guide for more information on updating to this version of the SDK, as the following is just a summary of the changes.
 
 Usages of `Gson` provided types have been removed from the public API, replacing `JsonElement` with `LDValue` provided by the SDK. `LDValue` can represent the same values as a `JsonElement`, but has a diferent API. See the [API documentation](https://launchdarkly.github.io/android-client-sdk/com/launchdarkly/sdk/LDValue.html) for a detailed reference.
 ### Added
@@ -698,7 +698,7 @@ The artifact id will also change. In the 2.8.0 release, it is still `com.launchd
 
 ## [2.7.0] - 2019-04-02
 ### Added
-- The new configuration option `setEvaluationReasons(true)` causes LaunchDarkly to report information about how each feature flag value was determined; you can access this information with the new client methods `boolVariationDetail`, `stringVariationDetail`, etc. The new methods return an object that contains both the flag value and a "reason" object which will tell you, for instance, if the user was individually targeted for the flag or was matched by one of the flag's rules, or if the flag returned the default value due to an error. For more information, see the SDK Reference Guide on [evaluation reasons](https://docs.launchdarkly.com/sdk/concepts/evaluation-reasons).
+- The new configuration option `setEvaluationReasons(true)` causes LaunchDarkly to report information about how each feature flag value was determined; you can access this information with the new client methods `boolVariationDetail`, `stringVariationDetail`, etc. The new methods return an object that contains both the flag value and a "reason" object which will tell you, for instance, if the user was individually targeted for the flag or was matched by one of the flag's rules, or if the flag returned the default value due to an error. For more information, see the SDK Reference Guide on [evaluation reasons](https://launchdarkly.com/docs/sdk/concepts/evaluation-reasons?utm_source=github&utm_medium=sdk_changelog&utm_campaign=devrel&utm_term=android_client_sdk&utm_content=android_client_sdk_changelog).
 - The new client method `getVersion()` returns the version string of the SDK.
 ### Fixed
 - Bug causing `boolVariation`, `intVariation`, and `floatVariation` to always return `null` if `fallback` argument was `null`.
@@ -756,7 +756,7 @@ The artifact id will also change. In the 2.8.0 release, it is still `com.launchd
 
 ## [2.4.0] - 2018-06-03
 ### Added
-- To reduce the network bandwidth used for analytics events, feature request events are now sent as counters rather than individual events, and user details are now sent only at intervals rather than in each event. These behaviors can be modified through the LaunchDarkly UI and with the new configuration option `inlineUsersInEvents`. For more details, read [Data Export](https://docs.launchdarkly.com/home/data-export).
+- To reduce the network bandwidth used for analytics events, feature request events are now sent as counters rather than individual events, and user details are now sent only at intervals rather than in each event. These behaviors can be modified through the LaunchDarkly UI and with the new configuration option `inlineUsersInEvents`. For more details, read [Data Export](https://launchdarkly.com/docs/integrations/data-export?utm_source=github&utm_medium=sdk_changelog&utm_campaign=devrel&utm_term=android_client_sdk&utm_content=android_client_sdk_changelog).
 - New method `setInlineUsersInEvents` in `LDConfig`. When `true` includes the full user (excluding private attributes) in analytics `feature` and `custom` events. When `false` includes only the `userKey`. Default: `false`.
 
 ### Changed
@@ -791,7 +791,7 @@ The artifact id will also change. In the 2.8.0 release, it is still `com.launchd
 
 ## [2.2.0] - 2018-01-25
 ## Added
-- Support for specifying [private user attributes](https://docs.launchdarkly.com/home/users/attributes) in order to prevent user attributes from being sent in analytics events back to LaunchDarkly. See the `allAttributesPrivate` and `setPrivateAttributeNames` methods on `LDConfig.Builder` as well as the `privateX` methods on `LDUser.Builder`.
+- Support for specifying [private user attributes](https://launchdarkly.com/docs/home/flags/context-attributes?utm_source=github&utm_medium=sdk_changelog&utm_campaign=devrel&utm_term=android_client_sdk&utm_content=android_client_sdk_changelog) in order to prevent user attributes from being sent in analytics events back to LaunchDarkly. See the `allAttributesPrivate` and `setPrivateAttributeNames` methods on `LDConfig.Builder` as well as the `privateX` methods on `LDUser.Builder`.
 
 ## [2.1.1] - 2017-11-27
 ### Fixed
