@@ -25,6 +25,7 @@ import com.launchdarkly.sdk.internal.events.DefaultEventSender;
 import com.launchdarkly.sdk.internal.events.EventSender;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.Future;
@@ -199,6 +200,7 @@ abstract class ComponentsImpl {
                     .put("diagnosticRecordingIntervalMillis", diagnosticRecordingIntervalMillis)
                     .put("eventsCapacity", capacity)
                     .put("eventsFlushIntervalMillis", flushIntervalMillis)
+                    .put("eventPersistence", eventPersistence.name().toLowerCase(Locale.ROOT))
                     .build();
         }
     }

@@ -5,6 +5,7 @@ import com.launchdarkly.sdk.LDValue;
 import com.launchdarkly.sdk.ObjectBuilder;
 import com.launchdarkly.sdk.android.LDConfig.Builder.AutoEnvAttributes;
 import com.launchdarkly.sdk.android.env.EnvironmentReporterBuilder;
+import com.launchdarkly.sdk.android.integrations.EventPersistence;
 import com.launchdarkly.sdk.android.integrations.EventProcessorBuilder;
 import com.launchdarkly.sdk.android.integrations.StreamingDataSourceBuilder;
 import com.launchdarkly.sdk.android.subsystems.ClientContext;
@@ -20,6 +21,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -100,6 +102,20 @@ public class DiagnosticConfigTest {
 
             Assert.assertEquals("capacity " + capacity,
                     1, diagnosticJson.get("eventsCapacity").intValue());
+        }
+    }
+
+    @Test
+    public void diagnosticConfigurationReportsTheEventPersistenceLevel() throws Exception {
+        for (EventPersistence persistence : EventPersistence.values()) {
+            LDConfig ldConfig = new LDConfig.Builder(AutoEnvAttributes.Disabled)
+                    .events(Components.sendEvents().eventPersistence(persistence))
+                    .build();
+
+            LDValue diagnosticJson = makeDiagnosticJson(ldConfig);
+
+            Assert.assertEquals(persistence.name().toLowerCase(Locale.ROOT),
+                    diagnosticJson.get("eventPersistence").stringValue());
         }
     }
 
@@ -187,6 +203,7 @@ public class DiagnosticConfigTest {
         expected.put("eventsCapacity", EventProcessorBuilder.DEFAULT_CAPACITY);
         expected.put("eventsFlushIntervalMillis",
                 EventProcessorBuilder.DEFAULT_FLUSH_INTERVAL_MILLIS);
+        expected.put("eventPersistence", "disabled");
         expected.put("maxCachedUsers", 5);
         expected.put("mobileKeyCount", 1);
         expected.put("streamingDisabled", false);
