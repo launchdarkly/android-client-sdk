@@ -288,6 +288,10 @@ final class EventCommitter {
         }
     }
 
+    void setBeforeStoreWrite(Runnable beforeStoreWrite) {
+        this.beforeStoreWrite = beforeStoreWrite;
+    }
+
     /**
      * Records an {@code identify} or {@code track} event, and at {@code IMMEDIATE} writes it before returning.
      * <p>
@@ -296,10 +300,6 @@ final class EventCommitter {
      * an application that tracks every few seconds one encode and write per event, each taking
      * {@link #recordLock} from the threads evaluating flags and the store's locks from delivery.
      */
-    void setBeforeStoreWrite(Runnable beforeStoreWrite) {
-        this.beforeStoreWrite = beforeStoreWrite;
-    }
-
     void recordAtCommitPoint(Event event) {
         if (commitOnCallerThread && store.isPersisting()) {
             writeAlone(event);
