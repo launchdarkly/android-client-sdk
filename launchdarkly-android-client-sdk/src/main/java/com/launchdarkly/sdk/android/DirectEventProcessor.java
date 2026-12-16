@@ -137,6 +137,19 @@ final class DirectEventProcessor implements EventProcessor {
 
     private final Pacing pacing;
 
+    /** Guards {@link #recoveryThread}, {@link #recoveryPriority} and {@link #recoveryExpedited}. */
+    private final Object recoveryLock = new Object();
+    /**
+     * Whether the recovery of what a previous run left, the expiry included, is queued or running. Written under
+     * {@link #recoveryLock}, and read outside it first, so that a commit after the recovery pays for no lock.
+     */
+    private volatile boolean recovering;
+    /** The thread running the recovery, once it has started, and the priority it is put back to. */
+    private Thread recoveryThread;
+    private int recoveryPriority;
+    /** Whether somebody waited on the recovery before it started, so it does not lower itself. */
+    private boolean recoveryExpedited;
+
     /**
      * Whether events give way to flag values: only where the application asked for persistence, like the
      * rest of what persistence brings. Without it there is no previous run to hold back, and delivery is
@@ -275,6 +288,7 @@ final class DirectEventProcessor implements EventProcessor {
         this.logger = logger;
         this.committer = new EventCommitter(eventBuffer, store, capacity, commitOnCallerThread, commitExecutor,
                 closed, lostEvents, droppedEvents, logger);
+        committer.setBeforeStoreWrite(this::expediteRecovery);
         this.inBackground = new AtomicBoolean(initiallyInBackground);
         this.offline = new AtomicBoolean(initiallyOffline);
         this.deliveryScheduler = new EventDeliveryScheduler(scheduler, givesWayToFlags, pacing.gapMillis,
@@ -297,6 +311,7 @@ final class DirectEventProcessor implements EventProcessor {
         // Off the calling thread: this is on the path of LDClient.init, and it reads the filesystem. Only where
         // events persist, since memory holds nothing from a previous run.
         if (store.isPersisting()) {
+            recovering = true;
             deliveryScheduler.submit(this::recoverEventsFromPreviousRun);
         }
 
@@ -307,17 +322,28 @@ final class DirectEventProcessor implements EventProcessor {
 
     private void recoverEventsFromPreviousRun() {
         boolean found;
-        // Below the threads loading flags, which matter more at launch than what a previous run left.
+        // Below the threads loading flags, which matter more at launch than what a previous run left, unless
+        // somebody is waiting on it; see expediteRecovery.
         Thread thread = Thread.currentThread();
         int priority = thread.getPriority();
-        thread.setPriority(Thread.MIN_PRIORITY);
+        synchronized (recoveryLock) {
+            recoveryThread = thread;
+            recoveryPriority = priority;
+            if (!recoveryExpedited) {
+                thread.setPriority(Thread.MIN_PRIORITY);
+            }
+        }
         try {
             // Lost as a damaged batch is, and told the same way: to the next flush a caller waits on.
             lostEvents.addAndGet(store.preparePayloadsFromInterruptedLogs());
             reportDiscarded(store.discardExpired());
             found = !store.pendingBatches().isEmpty();
         } finally {
-            thread.setPriority(priority);
+            synchronized (recoveryLock) {
+                recovering = false;
+                recoveryThread = null;
+                thread.setPriority(priority);
+            }
         }
         if (!found) {
             return;
@@ -498,7 +524,34 @@ final class DirectEventProcessor implements EventProcessor {
      * @param bypassBackoff true if the delivery is to post whatever wait the backoff is in
      */
     private Future<Boolean> queueDelivery(boolean answersACaller, boolean bypassBackoff) {
+        expediteRecovery();
         return deliveryScheduler.queue(answersACaller, bypassBackoff, this::runDelivery);
+    }
+
+    /**
+     * Puts the recovery, the expiry included, back to the scheduler thread's own priority where it is still to
+     * finish and somebody is waiting on it: a delivery somebody asked for, which queues behind it on the scheduler
+     * thread, or a write, which takes the store's I/O lock that the recovery and the expiry hold while they read
+     * and delete.
+     * <p>
+     * At the lowest priority a busy device can hold them for a long time, and a monitor lends its holder
+     * nothing: a flush would wait that long, a {@code flushAndWait} give up, and a {@code track} at
+     * {@code IMMEDIATE}, usually on the main thread, hang it toward an ANR. Before the recovery starts, this
+     * keeps it from lowering itself.
+     */
+    private void expediteRecovery() {
+        if (!recovering) {
+            return;
+        }
+        synchronized (recoveryLock) {
+            if (!recovering) {
+                return;
+            }
+            recoveryExpedited = true;
+            if (recoveryThread != null) {
+                recoveryThread.setPriority(recoveryPriority);
+            }
+        }
     }
 
     /**
@@ -597,6 +650,7 @@ final class DirectEventProcessor implements EventProcessor {
         // that wait is minutes to an hour, and where nothing persists the events would not outlive it.
         Callable<DeliveryOutcome> finalDelivery =
                 () -> deliverPayloadAndRetryLater(deliveryScheduler.closingRun());
+        expediteRecovery();
         Future<DeliveryOutcome> delivery = deliveryScheduler.submit(finalDelivery);
         if (delivery != null) {
             try {
