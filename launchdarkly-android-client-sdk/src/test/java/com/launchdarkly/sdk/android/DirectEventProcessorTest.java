@@ -73,6 +73,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 /**
  * Behavior of the SDK's own event processor, covering the parts that are not about buffering under
@@ -2606,6 +2607,103 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
                 eventProcessor.close();
                 scheduler.shutdownNow();
             }
+        }
+    }
+
+    // ---- the recovery at launch gives way to flags, unless somebody waits on it ----
+
+    @Test
+    public void aFlushRaisesTheRecoveryToTheSchedulerThreadsPriority() throws Exception {
+        assumePersisting();
+        assertEquals(Thread.currentThread().getPriority(),
+                startupPriority(StartupPhase.RECOVERY, DirectEventProcessor::flushAsync));
+    }
+
+    @Test
+    public void aFlushRaisesTheExpiryAtLaunchToTheSchedulerThreadsPriority() throws Exception {
+        assumePersisting();
+        assertEquals(Thread.currentThread().getPriority(),
+                startupPriority(StartupPhase.EXPIRY, DirectEventProcessor::flushAsync));
+    }
+
+    @Test
+    public void aTrackCommittedOnTheCallersThreadRaisesTheRecovery() throws Exception {
+        assumePersisting();
+        assertEquals(Thread.currentThread().getPriority(), startupPriority(StartupPhase.RECOVERY,
+                p -> p.recordCustomEvent(CONTEXT, "tracked", LDValue.ofNull(), null)));
+    }
+
+    @Test
+    public void aTrackCommittedOnTheCallersThreadRaisesTheExpiryAtLaunch() throws Exception {
+        assumePersisting();
+        assertEquals(Thread.currentThread().getPriority(), startupPriority(StartupPhase.EXPIRY,
+                p -> p.recordCustomEvent(CONTEXT, "tracked", LDValue.ofNull(), null)));
+    }
+
+    @Test
+    public void theRecoveryStaysAtTheLowestPriorityWhereNobodyWaitsOnIt() throws Exception {
+        assumePersisting();
+        assertEquals(Thread.MIN_PRIORITY, startupPriority(StartupPhase.RECOVERY, p -> { }));
+    }
+
+    @Test
+    public void theExpiryAtLaunchStaysAtTheLowestPriorityWhereNobodyWaitsOnIt() throws Exception {
+        assumePersisting();
+        assertEquals(Thread.MIN_PRIORITY, startupPriority(StartupPhase.EXPIRY, p -> { }));
+    }
+
+    private enum StartupPhase { RECOVERY, EXPIRY }
+
+    /**
+     * The priority the recovery, or the expiry at launch, goes on at after being held, before it reaches the store,
+     * while {@code meanwhile} is given the processor. Tracks commit on the caller's thread, as at IMMEDIATE.
+     */
+    private int startupPriority(StartupPhase phase, Consumer<DirectEventProcessor> meanwhile) throws Exception {
+        CountDownLatch reached = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch measured = new CountDownLatch(1);
+        AtomicInteger priority = new AtomicInteger();
+        AtomicInteger expiries = new AtomicInteger();
+        Runnable hold = () -> {
+            reached.countDown();
+            awaitQuietly(release, 10, TimeUnit.SECONDS);
+            priority.set(Thread.currentThread().getPriority());
+            measured.countDown();
+        };
+        EventStore store = new EventStore(new File(eventsDirectory.getRoot(), "events"), DEFAULT_CAPACITY, true,
+                logging.logger) {
+            @Override
+            int preparePayloadsFromInterruptedLogs() {
+                if (phase == StartupPhase.RECOVERY) {
+                    hold.run();
+                }
+                return super.preparePayloadsFromInterruptedLogs();
+            }
+
+            @Override
+            int discardExpired() {
+                if (phase == StartupPhase.EXPIRY && expiries.incrementAndGet() == 1) {
+                    hold.run();
+                }
+                return super.discardExpired();
+            }
+        };
+        ScheduledExecutorService scheduler = EventUtil.makeEventsTaskExecutor();
+        ExecutorService diagnosticExecutor = EventUtil.makeDiagnosticsTaskExecutor();
+        diagnosticExecutors.add(diagnosticExecutor);
+        DirectEventProcessor eventProcessor = makeEventProcessor(new StubEventSender(), UNUSED_EVENTS_URI, null,
+                NO_PERIODIC_FLUSH_MILLIS, 60_000, DirectEventProcessor.DEFAULT_CLOSE_BUDGET_MILLIS, scheduler,
+                diagnosticExecutor, store, DEFAULT_CAPACITY, true);
+        try {
+            assertTrue("the startup work never reached the store", reached.await(5, TimeUnit.SECONDS));
+            meanwhile.accept(eventProcessor);
+            release.countDown();
+            assertTrue("the startup work never went on", measured.await(5, TimeUnit.SECONDS));
+            return priority.get();
+        } finally {
+            release.countDown();
+            eventProcessor.close();
+            scheduler.shutdownNow();
         }
     }
 

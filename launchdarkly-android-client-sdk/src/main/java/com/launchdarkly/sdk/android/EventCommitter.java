@@ -102,6 +102,12 @@ final class EventCommitter {
     private final AtomicLong droppedEvents;
     private final LDLogger logger;
 
+    /**
+     * Run by every write before it can wait on the store's I/O lock, which the event processor's startup recovery
+     * may be holding at the lowest priority; the processor raises it there. Set by the processor as it is built.
+     */
+    private volatile Runnable beforeStoreWrite = () -> { };
+
     // Guarded by commitLock.
 
     /**
@@ -290,6 +296,10 @@ final class EventCommitter {
      * an application that tracks every few seconds one encode and write per event, each taking
      * {@link #recordLock} from the threads evaluating flags and the store's locks from delivery.
      */
+    void setBeforeStoreWrite(Runnable beforeStoreWrite) {
+        this.beforeStoreWrite = beforeStoreWrite;
+    }
+
     void recordAtCommitPoint(Event event) {
         if (commitOnCallerThread && store.isPersisting()) {
             writeAlone(event);
@@ -335,9 +345,12 @@ final class EventCommitter {
                 if (serialized == null) {
                     // Counted by the commit queued below, which takes the failure.
                     store.releaseReservations(1);
-                } else if (!store.writeReservedAlone(serialized)) {
-                    // Only the bytes are checked: a frame or byte capacity it turns out not to fit.
-                    reportRefusedByStore("event", serialized);
+                } else {
+                    beforeStoreWrite.run();
+                    if (!store.writeReservedAlone(serialized)) {
+                        // Only the bytes are checked: a frame or byte capacity it turns out not to fit.
+                        reportRefusedByStore("event", serialized);
+                    }
                 }
             }
             scheduleCommit();
@@ -523,6 +536,8 @@ final class EventCommitter {
      */
     void commitDurably() {
         synchronized (commitLock) {
+            // Under commitLock, so a caller waiting for the lock waits on a commit that has already done this.
+            beforeStoreWrite.run();
             List<Event> run;
             List<EventSummarizer.EventSummary> summaries;
             long through;
