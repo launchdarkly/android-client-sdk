@@ -526,6 +526,8 @@ final class DirectEventProcessor implements EventProcessor {
         }
         // Claimed before the next delivery can run, however long this one's retry takes to answer.
         boolean lostEvents = joined.answersACaller && claimEventsLost(outcome.lostEventsMark);
+        // A batch this pass dropped as too large is a loss whatever its retry goes on to deliver.
+        lostEvents |= outcome.droppedABatchAsTooLarge;
         if (outcome.retry == null) {
             answer(result, outcome.delivered, lostEvents);
         } else {
@@ -686,7 +688,7 @@ final class DirectEventProcessor implements EventProcessor {
      */
     private static final class DeliveryOutcome {
         /** For a delivery that closed no batch, so there are no losses it can speak for. */
-        static final DeliveryOutcome CLOSED_NOTHING = new DeliveryOutcome(false, null, 0);
+        static final DeliveryOutcome CLOSED_NOTHING = new DeliveryOutcome(false, null, 0, false);
 
         final boolean delivered;
         /**
@@ -699,11 +701,19 @@ final class DirectEventProcessor implements EventProcessor {
          * for; see {@link #claimEventsLost(long)}.
          */
         final long lostEventsMark;
+        /**
+         * Whether the pass dropped a batch the service refused as too large. That loss comes after the mark
+         * was taken, so the mark does not speak for it, and a retry that then delivers the rest is not
+         * everything arriving.
+         */
+        final boolean droppedABatchAsTooLarge;
 
-        private DeliveryOutcome(boolean delivered, LDAwaitFuture<Boolean> retry, long lostEventsMark) {
+        private DeliveryOutcome(boolean delivered, LDAwaitFuture<Boolean> retry, long lostEventsMark,
+                                boolean droppedABatchAsTooLarge) {
             this.delivered = delivered;
             this.retry = retry;
             this.lostEventsMark = lostEventsMark;
+            this.droppedABatchAsTooLarge = droppedABatchAsTooLarge;
         }
     }
 
@@ -745,13 +755,12 @@ final class DirectEventProcessor implements EventProcessor {
             long delayNanos = waitNanos > 0 ? waitNanos
                     : TimeUnit.MILLISECONDS.toNanos(retryState.initialDelayMillis());
             LDAwaitFuture<Boolean> retry = deliveryScheduler.scheduleRetry(this::retryPendingBatches, delayNanos);
-            // Not where this pass dropped a batch as too large: that loss came after the mark below was taken,
-            // so a retry that then delivered the rest would tell the caller everything arrived.
-            boolean awaited = delayNanos <= TimeUnit.MILLISECONDS.toNanos(retryState.initialDelayMillis())
-                    && !run.hasDroppedABatchAsTooLarge();
-            return new DeliveryOutcome(false, awaited ? retry : null, pass.lostEventsMark);
+            boolean awaited = delayNanos <= TimeUnit.MILLISECONDS.toNanos(retryState.initialDelayMillis());
+            return new DeliveryOutcome(false, awaited ? retry : null, pass.lostEventsMark,
+                    run.hasDroppedABatchAsTooLarge());
         }
-        return new DeliveryOutcome(pass.outcome == BatchesOutcome.DELIVERED, null, pass.lostEventsMark);
+        return new DeliveryOutcome(pass.outcome == BatchesOutcome.DELIVERED, null, pass.lostEventsMark,
+                run.hasDroppedABatchAsTooLarge());
     }
 
     /** How one pass over the batches went, and the loss count it can answer for. */

@@ -3273,6 +3273,31 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
         }
     }
 
+    /** The batch kept is still given the retry close() waits for, though the pass before it dropped one. */
+    @Test
+    public void closingStillRetriesABatchKeptBehindOneDroppedFor413() throws Exception {
+        Handler service = Handlers.sequential(Handlers.status(503),
+                Handlers.status(413), Handlers.status(413), Handlers.status(202));
+        try (HttpServer server = HttpServer.start(service)) {
+            EventProcessor eventProcessor = makeEventProcessor(server, DEFAULT_CAPACITY);
+            // Kept, so that close() has a batch waiting as well as the one it closes.
+            eventProcessor.recordCustomEvent(CONTEXT, "first", LDValue.ofNull(), null);
+            eventProcessor.flushAsync();
+            server.getRecorder().requireRequest(1, TimeUnit.SECONDS);
+            eventProcessor.recordCustomEvent(CONTEXT, "second", LDValue.ofNull(), null);
+
+            eventProcessor.close();
+
+            // Dropped, kept, and then the retry, all before close() returned.
+            assertTrue(server.getRecorder().requireRequest(100, TimeUnit.MILLISECONDS).getBody()
+                    .contains("\"key\":\"first\""));
+            assertTrue(server.getRecorder().requireRequest(100, TimeUnit.MILLISECONDS).getBody()
+                    .contains("\"key\":\"second\""));
+            assertTrue(server.getRecorder().requireRequest(100, TimeUnit.MILLISECONDS).getBody()
+                    .contains("\"key\":\"second\""));
+        }
+    }
+
     private void assertFlushedAfterADropPostedOnceTheBackoffAllows(int status) throws Exception {
         long second = DirectEventProcessor.RETRY_DELAY_MILLIS;
         HandlerSwitcher service = new HandlerSwitcher(Handlers.status(status));
