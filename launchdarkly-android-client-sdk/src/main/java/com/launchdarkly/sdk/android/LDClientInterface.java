@@ -199,8 +199,8 @@ public interface LDClientInterface extends Closeable {
      * is done, and the events then survive the process only if it lives long enough for the write to finish.
      * <p>
      * It posts even while delivery is backing off after a failure, as {@code close()} does. After a refusal
-     * such as a 401 or 403, the SDK waits about eight and a half minutes before posting again, doubling up to
-     * an hour, and a last chance that sat that out would make no attempt at all. A post that fails then
+     * such as a 401 or 403, the SDK waits five minutes before posting again, doubling up to an hour, and a
+     * last chance that sat that out would make no attempt at all. A post that fails then
      * leaves the wait as it was, so {@link #flush()} and the periodic delivery go on waiting out the same
      * one rather than a longer one. That also means nothing slows these posts down: a call made routinely,
      * rather than at a last chance, posts once per call for as long as LaunchDarkly keeps refusing.

@@ -9,8 +9,8 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * A failure never stops delivery, it only makes the next post wait. An ordinary one, such as a 503 or no
  * network, waits from a second up to the flush interval, so it is never later than the schedule already
- * would be. A refusal that is unlikely to pass soon, such as a 401, waits about eight and a half minutes,
- * doubling up to an hour, rather than deleting the batch: a valid key is sometimes refused for minutes
+ * would be. A refusal that is unlikely to pass soon, such as a 401, waits five minutes, doubling up to an
+ * hour, rather than deleting the batch: a valid key is sometimes refused for minutes
  * during an incident, and every event the fleet recorded meanwhile would be lost. A {@code Retry-After}
  * sets the wait instead. One accepted delivery puts everything back.
  * <p>
@@ -24,20 +24,18 @@ final class DeliveryRetryState {
     /** The ceiling once a refusal has been seen, until a delivery is accepted. */
     static final long EXTENDED_CEILING_MILLIS = TimeUnit.HOURS.toMillis(1);
 
-    /**
-     * Where the attempt count goes at least to on a refusal, so its first wait is 2^9 initial delays, about
-     * eight and a half minutes, rather than starting from a second.
-     */
-    static final int ATTEMPTS_AFTER_UNEXPECTED = 10;
+    /** The first wait after a refusal, which the ones after it double from, rather than starting from a second. */
+    static final long EXTENDED_INITIAL_DELAY_MILLIS = TimeUnit.MINUTES.toMillis(5);
 
     private final long initialDelayMillis;
     private final long normalCeilingMillis;
+    private final long extendedInitialDelayMillis;
     private final long extendedCeilingMillis;
     private final Random random;
 
     // Guarded by this.
     private int attempts;
-    private long maxDelayMillis;
+    private boolean inExtendedRegime;
     private boolean waiting;
     private long nextAttemptNanos;
 
@@ -47,16 +45,18 @@ final class DeliveryRetryState {
      */
     DeliveryRetryState(long flushIntervalMillis) {
         this(DirectEventProcessor.RETRY_DELAY_MILLIS, Math.max(flushIntervalMillis,
-                DirectEventProcessor.RETRY_DELAY_MILLIS), EXTENDED_CEILING_MILLIS, new Random());
+                DirectEventProcessor.RETRY_DELAY_MILLIS), EXTENDED_INITIAL_DELAY_MILLIS,
+                EXTENDED_CEILING_MILLIS, new Random());
     }
 
-    DeliveryRetryState(long initialDelayMillis, long normalCeilingMillis, long extendedCeilingMillis,
-                       Random random) {
+    /** The extended delays are never below the initial delay. */
+    DeliveryRetryState(long initialDelayMillis, long normalCeilingMillis, long extendedInitialDelayMillis,
+                       long extendedCeilingMillis, Random random) {
         this.initialDelayMillis = initialDelayMillis;
         this.normalCeilingMillis = normalCeilingMillis;
-        this.extendedCeilingMillis = extendedCeilingMillis;
+        this.extendedInitialDelayMillis = Math.max(extendedInitialDelayMillis, initialDelayMillis);
+        this.extendedCeilingMillis = Math.max(extendedCeilingMillis, initialDelayMillis);
         this.random = random;
-        this.maxDelayMillis = normalCeilingMillis;
     }
 
     /** The wait after a first failure, which a flush waiting on the delivery that failed sits out. */
@@ -67,7 +67,7 @@ final class DeliveryRetryState {
     /** An accepted delivery, which is all it takes for the next failure to start from a second again. */
     synchronized void recordSuccess() {
         attempts = 0;
-        maxDelayMillis = normalCeilingMillis;
+        inExtendedRegime = false;
         waiting = false;
     }
 
@@ -78,9 +78,10 @@ final class DeliveryRetryState {
      * @return how long nothing may be posted
      */
     synchronized long recordFailure(boolean unexpected, long retryAfterMillis) {
-        if (unexpected) {
-            attempts = Math.max(attempts + 1, ATTEMPTS_AFTER_UNEXPECTED);
-            maxDelayMillis = extendedCeilingMillis;
+        if (unexpected && !inExtendedRegime) {
+            // The first wait after a refusal is the extended initial delay, however many failures came before.
+            inExtendedRegime = true;
+            attempts = 1;
         } else {
             attempts++;
         }
@@ -92,8 +93,10 @@ final class DeliveryRetryState {
             waitMillis = directed - (long) (random.nextDouble() * (directed / 2.0));
         } else {
             // Not jittered: each instance's failures follow its own history, which already spreads them.
-            int doublings = Math.min(attempts - 1, 40);
-            waitMillis = Math.min(maxDelayMillis, initialDelayMillis << doublings);
+            long baseMillis = inExtendedRegime ? extendedInitialDelayMillis : initialDelayMillis;
+            long ceilingMillis = inExtendedRegime ? extendedCeilingMillis : normalCeilingMillis;
+            int doublings = Math.min(attempts - 1, 30);
+            waitMillis = Math.min(ceilingMillis, baseMillis << doublings);
         }
         waiting = true;
         nextAttemptNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMillis);
@@ -102,7 +105,7 @@ final class DeliveryRetryState {
 
     /**
      * A failure of a post that went through a wait, as close() and {@code flushAndWait} may: an extra try,
-     * not a step of the backoff. It leaves the attempt count and the ceiling as they were, so a caller
+     * not a step of the backoff. It leaves the attempt count and the regime as they were, so a caller
      * flushing through a refusal several times does not push flush, the periodic delivery and the retry out
      * to the hour. A {@code Retry-After} can still make the wait longer, never shorter. Once the wait has run
      * out it is an ordinary failure.

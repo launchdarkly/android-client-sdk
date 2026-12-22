@@ -266,7 +266,7 @@ public class LDUtil {
      * Tests whether the events service refused an event payload for what it holds rather than for who sent
      * it: one it cannot read (400), too large for it (413), of a type it does not take (415), or read but
      * not accepted (422). Posting the same body again will not change the answer, though another body may
-     * be taken.
+     * be taken. One that is too large is dropped at once; the others are dropped at the second in a row.
      * @param statusCode the HTTP status
      * @return true for a refusal of the payload
      */

@@ -122,8 +122,9 @@ final class AnalyticsEventSender implements Closeable {
                 return new Result(true, false, response.code(), -1, parseDate(response));
             }
             logger.warn("Error posting events: HTTP status {}", response.code());
-            // A refusal of the payload waits like a 400: the caller drops the batch after a second in a row,
-            // and the batches behind it are not to be held back an extended wait meanwhile.
+            // A refusal of the payload waits like a 400: the caller drops the batch, at once for a 413 and after
+            // a second in a row otherwise, and the batches behind it are not to be held back an extended wait
+            // meanwhile.
             boolean unexpected = LDUtil.isHttpErrorUnexpected(response.code())
                     && !LDUtil.isEventPayloadRefused(response.code());
             return new Result(false, unexpected, response.code(), retryAfterMillis(response), null);

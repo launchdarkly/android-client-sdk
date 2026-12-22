@@ -35,17 +35,62 @@ public class DeliveryRetryStateTest {
     }
 
     @Test
-    public void aRefusalWaitsAboutEightAndAHalfMinutesAndDoublesToAnHour() {
-        assertEquals(512 * SECOND, state.recordFailure(true, -1));
-        assertEquals(1_024 * SECOND, state.recordFailure(true, -1));
-        assertEquals(2_048 * SECOND, state.recordFailure(true, -1));
-        assertEquals(TimeUnit.HOURS.toMillis(1), state.recordFailure(true, -1));
+    public void aRefusalWaitsFiveMinutesAndDoublesToAnHour() {
+        long[] expected = { 300, 600, 1_200, 2_400, 3_600, 3_600 };
+        for (long seconds : expected) {
+            assertEquals(seconds * SECOND, state.recordFailure(true, -1));
+        }
     }
 
     @Test
-    public void anOrdinaryFailureAfterARefusalKeepsTheLongerCeiling() {
+    public void aRefusalAfterOrdinaryFailuresStartsFromFiveMinutes() {
+        for (int i = 0; i < 12; i++) {
+            state.recordFailure(false, -1);
+        }
+        assertEquals(300 * SECOND, state.recordFailure(true, -1));
+    }
+
+    @Test
+    public void anOrdinaryFailureAfterARefusalKeepsTheLongerWaits() {
         state.recordFailure(true, -1);
-        assertEquals(1_024 * SECOND, state.recordFailure(false, -1));
+        assertEquals(600 * SECOND, state.recordFailure(false, -1));
+    }
+
+    @Test
+    public void theWaitsAfterARefusalAreNeverBelowTheInitialDelay() {
+        DeliveryRetryState shortRefusalWaits = new DeliveryRetryState(2 * SECOND, FLUSH_INTERVAL, SECOND, SECOND,
+                new Random());
+        assertEquals(2 * SECOND, shortRefusalWaits.recordFailure(true, -1));
+        assertEquals(2 * SECOND, shortRefusalWaits.recordFailure(true, -1));
+    }
+
+    @Test
+    public void theWaitStaysAtItsCeilingHoweverManyFailuresFollow() {
+        // More failures than a long has bits, so a doubling that was not capped would wrap round.
+        for (int i = 0; i < 10; i++) {
+            state.recordFailure(false, -1);
+        }
+        for (int i = 0; i < 200; i++) {
+            assertEquals(FLUSH_INTERVAL, state.recordFailure(false, -1));
+        }
+        for (int i = 0; i < 10; i++) {
+            state.recordFailure(true, -1);
+        }
+        for (int i = 0; i < 200; i++) {
+            assertEquals(TimeUnit.HOURS.toMillis(1), state.recordFailure(true, -1));
+        }
+    }
+
+    @Test
+    public void theLongestFlushIntervalIsReachedWithoutTheWaitOverflowing() {
+        DeliveryRetryState longestInterval = new DeliveryRetryState(Integer.MAX_VALUE);
+        long last = 0;
+        for (int i = 0; i < 200; i++) {
+            long wait = longestInterval.recordFailure(false, -1);
+            assertTrue(wait + "ms after " + last + "ms", wait >= last && wait <= Integer.MAX_VALUE);
+            last = wait;
+        }
+        assertEquals(Integer.MAX_VALUE, last);
     }
 
     @Test
@@ -67,7 +112,8 @@ public class DeliveryRetryStateTest {
 
     @Test
     public void aRetryAfterIsCappedAtAnHour() {
-        long wait = new DeliveryRetryState(SECOND, FLUSH_INTERVAL, TimeUnit.HOURS.toMillis(1), new FixedRandom(0))
+        long wait = new DeliveryRetryState(SECOND, FLUSH_INTERVAL, TimeUnit.MINUTES.toMillis(5),
+                TimeUnit.HOURS.toMillis(1), new FixedRandom(0))
                 .recordFailure(false, TimeUnit.HOURS.toMillis(5));
         assertEquals(TimeUnit.HOURS.toMillis(1), wait);
     }
@@ -89,13 +135,13 @@ public class DeliveryRetryStateTest {
 
         assertTrue(state.remainingWaitNanos() <= waiting);
         // The next step is the one after the first refusal, not five steps on.
-        assertEquals(1_024 * SECOND, state.recordFailure(true, -1));
+        assertEquals(600 * SECOND, state.recordFailure(true, -1));
     }
 
     @Test
     public void aRetryAfterDuringTheWaitCanOnlyLengthenIt() {
-        DeliveryRetryState fixed = new DeliveryRetryState(SECOND, FLUSH_INTERVAL, TimeUnit.HOURS.toMillis(1),
-                new FixedRandom(0));
+        DeliveryRetryState fixed = new DeliveryRetryState(SECOND, FLUSH_INTERVAL, TimeUnit.MINUTES.toMillis(5),
+                TimeUnit.HOURS.toMillis(1), new FixedRandom(0));
         fixed.recordFailure(true, -1);
         long waiting = fixed.remainingWaitNanos();
 
@@ -108,7 +154,7 @@ public class DeliveryRetryStateTest {
 
     @Test
     public void aFailureDuringAWaitThatHasRunOutIsAnOrdinaryOne() throws InterruptedException {
-        DeliveryRetryState quick = new DeliveryRetryState(20, 1_000, 1_000, new Random());
+        DeliveryRetryState quick = new DeliveryRetryState(20, 1_000, 1_000, 1_000, new Random());
         quick.recordFailure(false, -1);
         Thread.sleep(40);
 
@@ -119,7 +165,7 @@ public class DeliveryRetryStateTest {
 
     @Test
     public void theWaitRunsOut() throws InterruptedException {
-        DeliveryRetryState quick = new DeliveryRetryState(20, 20, 20, new Random());
+        DeliveryRetryState quick = new DeliveryRetryState(20, 20, 20, 20, new Random());
         quick.recordFailure(false, -1);
         assertTrue(quick.remainingWaitNanos() > 0);
         Thread.sleep(40);
