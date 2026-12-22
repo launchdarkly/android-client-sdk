@@ -161,7 +161,7 @@ final class DirectEventProcessor implements EventProcessor {
     /**
      * How many events the SDK accepted and then dropped for good.
      * <p>
-     * A batch the service refuses is kept and retried, so it is not a loss, unless the refusal is a
+     * A batch the service refuses is kept and retried, so it is not a loss, unless the refusal is a 413, or a
      * second refusal of the payload in a row. Otherwise what is lost is what the store never received: an event or a
      * summary that could not be serialized when it was committed, or that serialized too large to
      * store. A delivery that
@@ -195,12 +195,15 @@ final class DirectEventProcessor implements EventProcessor {
     private long claimedLostEvents;
 
     /**
-     * How many refusals of the payload in a row drop a batch: a 400, 413, 415 or 422, in any mix
+     * How many refusals of the payload in a row drop a batch: a 400, 415 or 422, in any mix
      * ({@link LDUtil#isEventPayloadRefused}). Each says the service will not take this body, which posting
      * it again will not change, and a kept batch is the oldest and so the next posted: kept for good, it
      * would hold every batch behind it. Two rather than one, so one from a proxy or an incident costs nothing.
+     * A 413 is not counted: it drops the batch the first time, since a body too large stays too large.
      */
     static final int BAD_REQUESTS_BEFORE_DROPPING = 2;
+
+    private static final int HTTP_CONTENT_TOO_LARGE = 413;
 
     // The batch that last had its payload refused and how many times in a row: delivery goes oldest first
     // and stops at a kept failure, so the next post is that batch's unless capacity dropped it. Any response
@@ -896,9 +899,10 @@ final class DirectEventProcessor implements EventProcessor {
     /**
      * @return DELIVERED if the batch arrived, or held nothing left to send; FAILED if events were lost,
      *   whether the batch could not be read by this version, or {@link #READ_FAILURES_BEFORE_DROPPING} times
-     *   in a row, arrived short, or had its payload refused {@link #BAD_REQUESTS_BEFORE_DROPPING} times in a
-     *   row; PASSED_BY if a read failed fewer times than that; RETRYABLE if it is kept to be sent again,
-     *   which is every other failure to post it; HELD for a post the backoff did not allow
+     *   in a row, arrived short, was refused as too large, or had its payload refused
+     *   {@link #BAD_REQUESTS_BEFORE_DROPPING} times in a row; PASSED_BY if a read failed fewer times than
+     *   that; RETRYABLE if it is kept to be sent again, which is every other failure to post it; HELD for a
+     *   post the backoff did not allow
      */
     private BatchesOutcome deliver(EventStore.Batch batch, EventDeliveryRun run) {
         boolean duringAWait = retryState.remainingWaitNanos() > 0;
@@ -957,7 +961,17 @@ final class DirectEventProcessor implements EventProcessor {
                 } else {
                     retryState.recordFailure(result.unexpected, result.retryAfterMillis);
                 }
-                if (countBadRequest(batch, result.status) >= BAD_REQUESTS_BEFORE_DROPPING) {
+                int refusalsInARow = countBadRequest(batch, result.status);
+                if (result.status == HTTP_CONTENT_TOO_LARGE) {
+                    // Not posted a second time. The failure above still made the backoff wait, so where every
+                    // batch is too large for something on the way they are dropped one wait apart, not all at once.
+                    logger.error("Dropping {} event(s) whose payload the service refused as too large, with HTTP {}",
+                            batch.eventCount, result.status);
+                    store.remove(batch);
+                    reportBatchLost(batch);
+                    return BatchesOutcome.FAILED;
+                }
+                if (refusalsInARow >= BAD_REQUESTS_BEFORE_DROPPING) {
                     // The rest are still attempted, once the backoff allows.
                     logger.error("Dropping {} event(s) whose payload the service refused {} times in a row, "
                             + "last with HTTP {}", batch.eventCount, BAD_REQUESTS_BEFORE_DROPPING, result.status);
@@ -1025,7 +1039,7 @@ final class DirectEventProcessor implements EventProcessor {
     /**
      * @param status the HTTP status, or 0 where no response arrived
      * @return how many refusals of the payload in a row this batch has had, counting this response; zero
-     *   for any other status, which ends the run, and once the batch is dropped
+     *   for any other status, a 413 included, which ends the run, and once the batch is dropped
      */
     private int countBadRequest(EventStore.Batch batch, int status) {
         synchronized (badRequestLock) {
@@ -1037,7 +1051,7 @@ final class DirectEventProcessor implements EventProcessor {
                 return badRequestPayloadId != null && badRequestPayloadId.equals(batch.payloadId)
                         ? badRequestsInARow : 0;
             }
-            if (!LDUtil.isEventPayloadRefused(status)) {
+            if (status == HTTP_CONTENT_TOO_LARGE || !LDUtil.isEventPayloadRefused(status)) {
                 badRequestPayloadId = null;
                 badRequestsInARow = 0;
                 return 0;

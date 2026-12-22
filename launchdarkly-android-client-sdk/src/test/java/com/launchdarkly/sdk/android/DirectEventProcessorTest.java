@@ -2937,7 +2937,8 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
     @Test
     public void everyFailingStatusKeepsTheBatchPastTheRetry() throws Exception {
         // Each has to keep the batch, not just 503: a refusal such as a 401 only waits longer. Not a 400,
-        // 413, 415 or 422, which drop the batch when they come twice in a row; see the tests below.
+        // 415 or 422, which drop the batch when they come twice in a row, or a 413, which drops it at once;
+        // see the tests below.
         for (int status : new int[] { 401, 403, 404, 408, 429, 500, 502, 504 }) {
             assertKeptThroughRefusalsAndDeliveredOnRecovery(status, eventsBuilderWithoutBackoff(DEFAULT_CAPACITY),
                     2);
@@ -3037,8 +3038,30 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
     }
 
     @Test
-    public void aBatchRefusedWith413TwiceInARowIsDroppedAndNoLongerHoldsTheOnesBehindIt() throws Exception {
-        assertDroppedForTwoRefusalsOfThePayload(413);
+    public void aBatchRefusedWith413IsDroppedWithoutBeingPostedAgain() throws Exception {
+        HandlerSwitcher service = new HandlerSwitcher(Handlers.status(413));
+        try (HttpServer server = HttpServer.start(service)) {
+            EventProcessor eventProcessor = makeEventProcessor(server,
+                    eventsBuilderWithoutBackoff(DEFAULT_CAPACITY), true);
+            try {
+                eventProcessor.recordCustomEvent(CONTEXT, "too-large", LDValue.ofNull(), null);
+                assertFalse(awaitFlush(eventProcessor, 10, TimeUnit.SECONDS));
+                server.getRecorder().requireRequest(1, TimeUnit.SECONDS);
+                // No backoff here, so a retry would have come at once.
+                server.getRecorder().requireNoRequests(300, TimeUnit.MILLISECONDS);
+                service.setTarget(Handlers.status(202));
+
+                // What was recorded since goes out alone.
+                eventProcessor.recordCustomEvent(CONTEXT, "next", LDValue.ofNull(), null);
+                eventProcessor.flushAsync();
+                RequestInfo next = server.getRecorder().requireRequest(5, TimeUnit.SECONDS);
+                assertTrue(next.getBody().contains("\"key\":\"next\""));
+                assertFalse(next.getBody().contains("too-large"));
+                server.getRecorder().requireNoRequests(300, TimeUnit.MILLISECONDS);
+            } finally {
+                eventProcessor.close();
+            }
+        }
     }
 
     @Test
@@ -3053,7 +3076,7 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
 
     @Test
     public void differentRefusalsOfThePayloadInARowCountTogether() throws Exception {
-        try (HttpServer server = HttpServer.start(Handlers.sequential(Handlers.status(413),
+        try (HttpServer server = HttpServer.start(Handlers.sequential(Handlers.status(415),
                 Handlers.status(400), Handlers.status(202)))) {
             EventProcessor eventProcessor = makeEventProcessor(server,
                     eventsBuilderWithoutBackoff(DEFAULT_CAPACITY), true);
@@ -3152,10 +3175,31 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
         assertFlushedAfterADropPostedOnceTheBackoffAllows(400);
     }
 
-    /** Within seconds, so also that a 413 waits as a 400 does rather than the extended wait of a refusal. */
+    /**
+     * Where something on the way finds every batch too large, they are dropped a wait apart rather than one
+     * after another. Within seconds, so also that a 413 waits as a 400 does rather than the extended wait of
+     * a refusal.
+     */
     @Test
-    public void whatIsFlushedAfterABatchDroppedFor413sIsPostedOnceTheBackoffAllows() throws Exception {
-        assertFlushedAfterADropPostedOnceTheBackoffAllows(413);
+    public void whatIsFlushedAfterABatchDroppedFor413IsPostedOnceTheBackoffAllows() throws Exception {
+        long second = DirectEventProcessor.RETRY_DELAY_MILLIS;
+        try (HttpServer server = HttpServer.start(Handlers.status(413))) {
+            EventProcessor eventProcessor = makeEventProcessor(server, DEFAULT_CAPACITY);
+            try {
+                eventProcessor.recordCustomEvent(CONTEXT, "first", LDValue.ofNull(), null);
+                eventProcessor.flushAsync();
+                server.getRecorder().requireRequest(1, TimeUnit.SECONDS);
+
+                eventProcessor.recordCustomEvent(CONTEXT, "second", LDValue.ofNull(), null);
+                eventProcessor.flushAsync();
+                server.getRecorder().requireNoRequests(second / 2, TimeUnit.MILLISECONDS);
+                RequestInfo next = server.getRecorder().requireRequest(2 * second, TimeUnit.MILLISECONDS);
+                assertTrue(next.getBody().contains("\"key\":\"second\""));
+                assertFalse(next.getBody().contains("first"));
+            } finally {
+                eventProcessor.close();
+            }
+        }
     }
 
     private void assertFlushedAfterADropPostedOnceTheBackoffAllows(int status) throws Exception {
