@@ -3,8 +3,9 @@ package com.launchdarkly.sdk.android;
 import java.util.concurrent.TimeUnit;
 
 /**
- * One delivery's pass over the batches: whether it may post while the backoff would not allow it, and, for one
- * the processor started on its own, the gap it keeps between batches.
+ * One delivery's pass over the batches: whether it may post while the backoff would not allow it, whether it
+ * has dropped a batch as too large, and, for one the processor started on its own, the gap it keeps between
+ * batches.
  * <p>
  * Made by {@link EventDeliveryScheduler} as the pass begins, and only used on the scheduler thread that runs it.
  */
@@ -23,6 +24,7 @@ final class EventDeliveryRun {
     private boolean paced;
     private int posts;
     private long lastPostEndedNanos;
+    private boolean droppedABatchAsTooLarge;
 
     EventDeliveryRun(boolean throughTheBackoff, boolean paced, long gapMillis, Object turnLock, PacingEnd pacingEnd) {
         this.throughTheBackoff = throughTheBackoff;
@@ -38,6 +40,16 @@ final class EventDeliveryRun {
      */
     boolean postsThroughTheBackoff() {
         return throughTheBackoff;
+    }
+
+    /** Whether this pass has dropped a batch the service refused as too large. */
+    boolean hasDroppedABatchAsTooLarge() {
+        return droppedABatchAsTooLarge;
+    }
+
+    /** Marks this pass as having dropped a batch the service refused as too large. */
+    void droppedABatchAsTooLarge() {
+        droppedABatchAsTooLarge = true;
     }
 
     /**

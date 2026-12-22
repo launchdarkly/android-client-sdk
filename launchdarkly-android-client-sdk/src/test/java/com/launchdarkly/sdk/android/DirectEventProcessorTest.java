@@ -2903,6 +2903,39 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
     }
 
     @Test
+    public void aFlushWhoseBatchWasDroppedFor413FailsThoughItsRetryFindsNothingLeft() throws Exception {
+        // A listing that is not complete has the pass retried, and the retry finds nothing waiting. That is
+        // not the batch arriving: it was dropped after the flush had counted the events lost so far.
+        File directory = eventsDirectory.newFolder();
+        EventStore store = new EventStore(directory, DEFAULT_CAPACITY, true, logging.logger) {
+            @Override
+            Listing listPendingBatches() {
+                Listing listing = super.listPendingBatches();
+                return listing.batches.isEmpty() ? listing : new Listing(listing.batches, false);
+            }
+        };
+        try (HttpServer server = HttpServer.start(Handlers.status(413))) {
+            ScheduledExecutorService scheduler = EventUtil.makeEventsTaskExecutor();
+            ExecutorService diagnosticExecutor = EventUtil.makeDiagnosticsTaskExecutor();
+            diagnosticExecutors.add(diagnosticExecutor);
+            DirectEventProcessor eventProcessor = makeEventProcessor(new StubEventSender(),
+                    server.getUri(), null, NO_PERIODIC_FLUSH_MILLIS, 60_000, CLOSE_BUDGET_MILLIS,
+                    scheduler, diagnosticExecutor, store, DEFAULT_CAPACITY);
+            try {
+                eventProcessor.setOffline(false);
+                eventProcessor.recordCustomEvent(CONTEXT, "too-large", LDValue.ofNull(), null);
+
+                assertFalse(awaitFlush(eventProcessor, 10, TimeUnit.SECONDS));
+                server.getRecorder().requireRequest(1, TimeUnit.SECONDS);
+                server.getRecorder().requireNoRequests(200, TimeUnit.MILLISECONDS);
+            } finally {
+                eventProcessor.close();
+                scheduler.shutdownNow();
+            }
+        }
+    }
+
+    @Test
     public void theSummariesAnOutageWritesLeaveRoomForEvents() throws Exception {
         // Every flush of an outage is a commit point, and each writes a summary of the evaluations since
         // the last. Counted as events, they would leave a long outage refusing every track.
@@ -3202,6 +3235,44 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
         }
     }
 
+    /**
+     * A delivery that posts through the backoff is not held between batches, so without a limit one would drop
+     * every batch waiting where something on the way finds them all too large.
+     */
+    @Test
+    public void aDeliveryPostingThroughTheBackoffDropsOnlyOneBatchRefusedWith413() throws Exception {
+        long second = DirectEventProcessor.RETRY_DELAY_MILLIS;
+        // One answer per post, set up front: the server records a request before it answers it.
+        Handler service = Handlers.sequential(Handlers.status(503),
+                Handlers.status(413), Handlers.status(413), Handlers.status(202));
+        try (HttpServer server = HttpServer.start(service)) {
+            DirectEventProcessor eventProcessor =
+                    (DirectEventProcessor) makeEventProcessor(server, DEFAULT_CAPACITY);
+            try {
+                // Kept, so that the next delivery has a batch waiting as well as the one it closes.
+                eventProcessor.recordCustomEvent(CONTEXT, "first", LDValue.ofNull(), null);
+                eventProcessor.flushAsync();
+                assertTrue(server.getRecorder().requireRequest(1, TimeUnit.SECONDS).getBody()
+                        .contains("\"key\":\"first\""));
+
+                eventProcessor.recordCustomEvent(CONTEXT, "second", LDValue.ofNull(), null);
+                Future<Boolean> bypassing = eventProcessor.flushBypassingBackoff();
+                assertTrue(server.getRecorder().requireRequest(1, TimeUnit.SECONDS).getBody()
+                        .contains("\"key\":\"first\""));
+                assertTrue(server.getRecorder().requireRequest(1, TimeUnit.SECONDS).getBody()
+                        .contains("\"key\":\"second\""));
+
+                // The second batch was kept rather than dropped, so it is posted again once the wait is up,
+                // and the caller hears of the batch that was dropped though this one then arrives.
+                assertTrue(server.getRecorder().requireRequest(3 * second, TimeUnit.MILLISECONDS).getBody()
+                        .contains("\"key\":\"second\""));
+                assertFalse(bypassing.get(10, TimeUnit.SECONDS));
+            } finally {
+                eventProcessor.close();
+            }
+        }
+    }
+
     private void assertFlushedAfterADropPostedOnceTheBackoffAllows(int status) throws Exception {
         long second = DirectEventProcessor.RETRY_DELAY_MILLIS;
         HandlerSwitcher service = new HandlerSwitcher(Handlers.status(status));
@@ -3286,7 +3357,7 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
         try (HttpServer server = HttpServer.start(service)) {
             EventProcessor eventProcessor = makeEventProcessor(server, DEFAULT_CAPACITY);
             eventProcessor.recordCustomEvent(CONTEXT, "refused", LDValue.ofNull(), null);
-            // A refusal, after which the backoff allows nothing for about eight and a half minutes.
+            // A refusal, after which the backoff allows nothing for five minutes.
             assertFalse(awaitFlush(eventProcessor, 10, TimeUnit.SECONDS));
             server.getRecorder().requireRequest(1, TimeUnit.SECONDS);
             service.setTarget(Handlers.status(202));

@@ -199,7 +199,8 @@ final class DirectEventProcessor implements EventProcessor {
      * ({@link LDUtil#isEventPayloadRefused}). Each says the service will not take this body, which posting
      * it again will not change, and a kept batch is the oldest and so the next posted: kept for good, it
      * would hold every batch behind it. Two rather than one, so one from a proxy or an incident costs nothing.
-     * A 413 is not counted: it drops the batch the first time, since a body too large stays too large.
+     * A 413 is not counted: it drops the batch the first time, since a body too large stays too large, though
+     * only one batch in a pass.
      */
     static final int BAD_REQUESTS_BEFORE_DROPPING = 2;
 
@@ -744,7 +745,10 @@ final class DirectEventProcessor implements EventProcessor {
             long delayNanos = waitNanos > 0 ? waitNanos
                     : TimeUnit.MILLISECONDS.toNanos(retryState.initialDelayMillis());
             LDAwaitFuture<Boolean> retry = deliveryScheduler.scheduleRetry(this::retryPendingBatches, delayNanos);
-            boolean awaited = delayNanos <= TimeUnit.MILLISECONDS.toNanos(retryState.initialDelayMillis());
+            // Not where this pass dropped a batch as too large: that loss came after the mark below was taken,
+            // so a retry that then delivered the rest would tell the caller everything arrived.
+            boolean awaited = delayNanos <= TimeUnit.MILLISECONDS.toNanos(retryState.initialDelayMillis())
+                    && !run.hasDroppedABatchAsTooLarge();
             return new DeliveryOutcome(false, awaited ? retry : null, pass.lostEventsMark);
         }
         return new DeliveryOutcome(pass.outcome == BatchesOutcome.DELIVERED, null, pass.lostEventsMark);
@@ -963,8 +967,15 @@ final class DirectEventProcessor implements EventProcessor {
                 }
                 int refusalsInARow = countBadRequest(batch, result.status);
                 if (result.status == HTTP_CONTENT_TOO_LARGE) {
+                    if (run.hasDroppedABatchAsTooLarge()) {
+                        // A second in one pass is more likely something on the way refusing every batch than two
+                        // batches too large. Kept, which ends the pass, so a delivery that posts through the
+                        // backoff, as close() does, cannot drop every batch waiting one after another.
+                        return BatchesOutcome.RETRYABLE;
+                    }
                     // Not posted a second time. The failure above still made the backoff wait, so where every
                     // batch is too large for something on the way they are dropped one wait apart, not all at once.
+                    run.droppedABatchAsTooLarge();
                     logger.error("Dropping {} event(s) whose payload the service refused as too large, with HTTP {}",
                             batch.eventCount, result.status);
                     store.remove(batch);
