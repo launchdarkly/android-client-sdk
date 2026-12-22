@@ -3546,7 +3546,7 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
     public void aRefusedBatchIsKeptAndPostedAgainOnceTheLongerWaitIsOver() throws Exception {
         // A 401 for a valid key happens during an incident and passes in minutes, so the batch is kept and
         // the SDK waits longer before trying again, rather than deleting it and stopping. Cut to a second
-        // and a half here from the eight and a half minutes the SDK waits.
+        // and a half here from the five minutes the SDK waits.
         long refusalWaitMillis = 1_500;
         long second = DirectEventProcessor.RETRY_DELAY_MILLIS;
         // One answer per post, set up front: the server records a request before it answers it, so
@@ -3558,7 +3558,7 @@ public class DirectEventProcessorTest extends EventProcessorTestBase {
         try (HttpServer server = HttpServer.start(service)) {
             EventProcessor eventProcessor = makeEventProcessor(server,
                     ((ComponentsImpl.EventProcessorBuilderImpl) eventsBuilder(DEFAULT_CAPACITY))
-                            .retryDelaysForTesting(second, second, refusalWaitMillis), true);
+                            .retryDelaysForTesting(second, second, refusalWaitMillis, refusalWaitMillis), true);
             try {
                 eventProcessor.recordCustomEvent(CONTEXT, "refused", LDValue.ofNull(), null);
                 assertFalse(awaitFlush(eventProcessor, 10, TimeUnit.SECONDS));
