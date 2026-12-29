@@ -26,7 +26,7 @@
 -keep class com.launchdarkly.sdk.android.EnvironmentData { <fields>; }
 -keep class com.launchdarkly.sdk.android.LDFailure { <fields>; }
 -keep class com.launchdarkly.sdk.android.LDInvalidResponseCodeFailure { <fields>; }
--keep class com.launchdarkly.sdk.android.StreamUpdateProcessor$DeleteMessage { <fields>; }
+-keep class com.launchdarkly.sdk.android.StreamingDataSource$DeleteMessage { <fields>; }
 
 -keep class * extends com.google.gson.TypeAdapter
 -keep class * implements com.google.gson.TypeAdapterFactory
